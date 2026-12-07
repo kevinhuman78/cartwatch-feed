@@ -1,0 +1,45 @@
+name: Refresh feed
+
+# Fetches Publix store 1418's weekly ad and digital coupons and commits them to feed/
+# when the ad or the coupons changed. Publix ads start on Wednesdays; running daily also
+# catches mid-week coupon changes and next week's preview.
+
+on:
+  schedule:
+    - cron: "37 10 * * *"   # 05:37 Eastern standard time, every day
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/refresh.yml
+      - tools/fetch-publix-weekly-ad.sh
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-feed
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the weekly ad and coupons
+        run: tools/fetch-publix-weekly-ad.sh 1418
+
+      - name: Commit when the ad or coupons changed
+        run: |
+          if git diff --quiet -- feed/publix-1418-weeklyad.json feed/publix-1418-coupons.json; then
+            echo "Same ad and coupons as last time; nothing to publish."
+            exit 0
+          fi
+          valid=$(python3 -c "import json;p=json.load(open('feed/provenance.json'));print(p['validFrom'],'to',p['validTo'])")
+          git config user.name "cartwatch-feed-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add feed/
+          git commit -m "Publix 1418 weekly ad, valid $valid"
+          git push

@@ -1,15 +1,26 @@
 # cartwatch-feed
 
-The weekly-ad feed the [Cartwatch](https://github.com/kevinhuman78) Android app reads. One
-Publix store for now: **1418, University Commons, Knoxville, TN**.
+The weekly-ad feed the [Cartwatch](https://github.com/kevinhuman78) Android app reads. Two
+chains for now: **Publix 1418, University Commons, Knoxville, TN** and **Food City's Knoxville
+weekly ad** (zip 37919; Food City prices one ad for its Knoxville stores).
 
-`feed/` holds three files, replaced together once a day when the ad or coupons change:
+Each chain has three files in `feed/`, replaced together once a day when that ad changes.
+
+Publix:
 
 | File | What it is |
 |---|---|
 | `provenance.json` | chain, store, fetch time (UTC) and the ad's validity dates; `validTo` is the last day, inclusive |
 | `publix-1418-weeklyad.json` | the weekly ad, trimmed to the fields the app's adapter reads, in the endpoint's own `{"Savings": [...]}` shape |
 | `publix-1418-coupons.json` | the digital coupons, trimmed the same way |
+
+Food City:
+
+| File | What it is |
+|---|---|
+| `foodcity-37919-provenance.json` | same fields as Publix's `provenance.json` |
+| `foodcity-37919-weeklyad.json` | `{"flyerId": ..., "items": [...]}`: each ad line's name, brand, sizes, price and the ad's own wording ("FINAL PRICE", "With Card", "Buy 4 SAVE MORE"), with the dates that line runs |
+| `foodcity-37919-coupons.json` | an empty list: Food City's digital coupons are not in this feed, and the app says so |
 
 The app reads them from
 `https://raw.githubusercontent.com/kevinhuman78/cartwatch-feed/main/feed/`. It parses a
@@ -18,16 +29,23 @@ good copy on a phone; the app keeps showing what it had, labelled with its dates
 
 ## How it is made
 
-`.github/workflows/refresh.yml` runs `tools/fetch-publix-weekly-ad.sh 1418` daily. The script
-calls the same JSON endpoint publix.com's own weekly-ad page uses, with a user agent that
-names this repository, then trims the payload and writes the dates. It never logs in and
-never touches anything personal.
+`.github/workflows/refresh.yml` runs both scripts daily; one chain failing does not stop the
+other from publishing.
 
-## Not affiliated with Publix
+- `tools/fetch-publix-weekly-ad.sh 1418` calls the same JSON endpoint publix.com's own
+  weekly-ad page uses.
+- `tools/fetch-foodcity-weekly-ad.py 37919` reads Food City's ad from Flipp, the service that
+  draws foodcity.com's own weekly-ad page, one request per ad line, paced.
 
-This is an unofficial, best-effort copy of Publix's published weekly ad for one household's
-use. Prices, dates and coupons are Publix's and can change; the store's own ad and shelf
-prices are what count. If Publix asks for this feed to come down, it comes down.
+Both send a user agent that names this repository, trim the payload and write the dates. They
+never log in and never touch anything personal.
+
+## Not affiliated with Publix, Food City or Flipp
+
+This is an unofficial, best-effort copy of published weekly ads for one household's use.
+Prices, dates and coupons belong to the stores and can change; the store's own ad and shelf
+prices are what count. If a store or Flipp asks for its part of this feed to come down, it
+comes down.
 
 ## Privacy
 

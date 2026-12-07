@@ -28,3 +28,7 @@ never touches anything personal.
 This is an unofficial, best-effort copy of Publix's published weekly ad for one household's
 use. Prices, dates and coupons are Publix's and can change; the store's own ad and shelf
 prices are what count. If Publix asks for this feed to come down, it comes down.
+
+## Privacy
+
+The Cartwatch app's privacy policy: [PRIVACY.md](PRIVACY.md).

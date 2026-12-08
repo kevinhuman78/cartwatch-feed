@@ -50,7 +50,7 @@ ad = json.load(open(f"{tmp}/ad.json"))
 cp = json.load(open(f"{tmp}/coupons.json"))
 
 AD_KEYS = ["id", "dcId", "waId", "savings", "title", "description", "additionalDealInfo",
-           "minimumPurchase", "brand", "savingType", "dc_endDate"]
+           "minimumPurchase", "brand", "savingType", "dc_endDate", "enhancedImageUrl", "imageUrl"]
 CP_KEYS = ["dcId", "title", "description", "savings", "brand", "minimumPurchase",
            "redemptionsPerTransaction", "dc_endDate"]
 # ad lines carry the same record shape, so the key list is shared; coupon-only fields default.

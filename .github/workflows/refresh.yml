@@ -1,9 +1,10 @@
 name: Refresh feed
 
-# Fetches Publix store 1418's weekly ad and coupons, and Food City's Knoxville weekly ad,
-# and commits them to feed/ when either changed. Both ads start on Wednesdays; running daily
-# also catches mid-week coupon changes and next week's preview. One chain failing does not stop
-# the other from publishing, but the run is still marked failed so it gets noticed.
+# Fetches each store's Knoxville weekly ad and commits it to feed/ when it changed: Publix 1418
+# (ad and coupons, from publix.com's own endpoint) and Food City, Kroger and Aldi (from Flipp,
+# which draws those chains' own ad pages). Ads start on Wednesdays; running daily also catches
+# mid-week coupon changes and next week's preview. One store failing never stops the others
+# from publishing, but the run is marked failed so it gets noticed.
 
 on:
   schedule:
@@ -14,7 +15,7 @@ on:
     paths:
       - .github/workflows/refresh.yml
       - tools/fetch-publix-weekly-ad.sh
-      - tools/fetch-foodcity-weekly-ad.py
+      - tools/fetch-flipp-weekly-ad.py
 
 permissions:
   contents: write
@@ -26,7 +27,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -38,43 +39,78 @@ jobs:
       - name: Fetch Food City's Knoxville weekly ad
         id: foodcity
         continue-on-error: true
-        run: python3 tools/fetch-foodcity-weekly-ad.py 37919
+        run: python3 tools/fetch-flipp-weekly-ad.py FoodCity 37919 foodcity food_city "Knoxville stores"
 
-      - name: Commit when an ad or the coupons changed
-        run: |
-          # A fetch that failed half-way must not publish half a feed: put its files back.
-          if [ "${{ steps.publix.outcome }}" != "success" ]; then
-            git checkout -- feed/provenance.json feed/publix-1418-weeklyad.json feed/publix-1418-coupons.json || true
-          fi
-          if [ "${{ steps.foodcity.outcome }}" != "success" ]; then
-            git checkout -- feed/foodcity-37919-provenance.json feed/foodcity-37919-weeklyad.json feed/foodcity-37919-coupons.json 2>/dev/null || true
-            git clean -fq -- 'feed/foodcity-*' || true
-          fi
-          msg=""
-          if ! git diff --quiet -- feed/publix-1418-weeklyad.json feed/publix-1418-coupons.json; then
-            valid=$(python3 -c "import json;p=json.load(open('feed/provenance.json'));print(p['validFrom'],'to',p['validTo'])")
-            msg="Publix 1418 weekly ad, valid $valid"
-          fi
-          if [ -n "$(git status --porcelain -- feed/foodcity-37919-weeklyad.json)" ]; then
-            valid=$(python3 -c "import json;p=json.load(open('feed/foodcity-37919-provenance.json'));print(p['validFrom'],'to',p['validTo'])")
-            msg="${msg:+$msg; }Food City Knoxville weekly ad, valid $valid"
-          fi
-          if [ -z "$msg" ]; then
-            echo "Same ads and coupons as last time; nothing to publish."
-            git checkout -- feed/ 2>/dev/null || true
-            exit 0
-          fi
-          git config user.name "cartwatch-feed-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Unchanged ads keep their old provenance, so a phone is not told to re-download them.
-          git diff --quiet -- feed/publix-1418-weeklyad.json feed/publix-1418-coupons.json && git checkout -- feed/provenance.json
-          [ -z "$(git status --porcelain -- feed/foodcity-37919-weeklyad.json)" ] && git checkout -- feed/foodcity-37919-provenance.json feed/foodcity-37919-coupons.json 2>/dev/null
-          git add feed/
-          git commit -m "$msg"
-          git push
+      - name: Fetch Kroger's Knoxville weekly ad
+        id: kroger
+        continue-on-error: true
+        run: python3 tools/fetch-flipp-weekly-ad.py Kroger 37919 kroger kroger "Knoxville stores"
 
-      - name: Fail the run if a chain could not be fetched
-        if: steps.publix.outcome != 'success' || steps.foodcity.outcome != 'success'
+      - name: Fetch Aldi's Knoxville weekly ad
+        id: aldi
+        continue-on-error: true
+        run: python3 tools/fetch-flipp-weekly-ad.py ALDI 37919 aldi aldi "Knoxville stores"
+
+      - name: Commit the ads that changed
+        env:
+          OUTCOMES: >-
+            publix=${{ steps.publix.outcome }}
+            foodcity=${{ steps.foodcity.outcome }}
+            kroger=${{ steps.kroger.outcome }}
+            aldi=${{ steps.aldi.outcome }}
         run: |
-          echo "Publix: ${{ steps.publix.outcome }}, Food City: ${{ steps.foodcity.outcome }}"
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          def git(*args, check=True):
+              return subprocess.run(["git", *args], check=check, capture_output=True, text=True).stdout
+
+          outcomes = dict(item.split("=") for item in os.environ["OUTCOMES"].split())
+          # Each store's three files; the ad (and coupons) decide whether it changed,
+          # the provenance only travels with a real change so phones don't re-download.
+          stores = {
+              "publix": ("Publix 1418", "feed/provenance.json",
+                         ["feed/publix-1418-weeklyad.json", "feed/publix-1418-coupons.json"]),
+          }
+          for key, name in [("foodcity", "Food City"), ("kroger", "Kroger"), ("aldi", "Aldi")]:
+              stores[key] = (f"{name} Knoxville", f"feed/{key}-37919-provenance.json",
+                             [f"feed/{key}-37919-weeklyad.json", f"feed/{key}-37919-coupons.json"])
+
+          messages = []
+          for key, (label, provenance, data) in stores.items():
+              files = [provenance, *data]
+              tracked = [f for f in files if git("ls-files", f).strip()]
+              if outcomes.get(key) != "success":
+                  # A failed fetch must not publish half a feed: put its files back.
+                  if tracked:
+                      git("checkout", "--", *tracked)
+                  for f in files:
+                      if f not in tracked and os.path.exists(f):
+                          os.remove(f)
+                  continue
+              changed = bool(git("status", "--porcelain", "--", *data).strip())
+              if not changed:
+                  if git("ls-files", provenance).strip():
+                      git("checkout", "--", provenance)
+                  continue
+              p = json.load(open(provenance))
+              messages.append(f"{label} weekly ad, valid {p['validFrom']} to {p['validTo']}")
+              git("add", *files)
+
+          if not messages:
+              print("Same ads and coupons as last time; nothing to publish.")
+          else:
+              git("config", "user.name", "cartwatch-feed-bot")
+              git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+              git("commit", "-m", "; ".join(messages))
+              git("push")
+              print("\n".join(messages))
+          PY
+
+      - name: Fail the run if a store could not be fetched
+        if: >-
+          steps.publix.outcome != 'success' || steps.foodcity.outcome != 'success' ||
+          steps.kroger.outcome != 'success' || steps.aldi.outcome != 'success'
+        run: |
+          echo "Publix ${{ steps.publix.outcome }}, Food City ${{ steps.foodcity.outcome }}, Kroger ${{ steps.kroger.outcome }}, Aldi ${{ steps.aldi.outcome }}"
           exit 1

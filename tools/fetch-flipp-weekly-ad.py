@@ -41,7 +41,8 @@ UA = "Cartwatch/0.1 (weekly ad snapshot; +https://github.com/kevinhuman78/cartwa
 API = "https://backflipp.wishabi.com/flipp"
 MERCHANT = MERCHANT_NAME.replace(" ", "").lower()  # compared without spaces or case
 KEEP = ["id", "name", "brand", "description", "pre_price_text", "price_text", "current_price",
-        "original_price", "sale_story", "disclaimer_text", "valid_from", "valid_to"]
+        "original_price", "sale_story", "disclaimer_text", "valid_from", "valid_to",
+        "cutout_image_url"]
 
 
 def get(path, **params):

@@ -1,0 +1,27 @@
+name: Probe Flipp merchants (one-off)
+# Lists every flyer Flipp has near the household's ZIP codes, to see whether Costco or Sam's Club
+# publish there. Runs only on this probe branch; read-only, writes nothing.
+on:
+  push:
+    branches: ["probe/**"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: List flyers
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          for zip_code in ["37919", "37771", "37748", "37849", "37922"]:
+              url = f"https://backflipp.wishabi.com/flipp/data?locale=en-us&postal_code={zip_code}"
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              data = json.load(urllib.request.urlopen(req, timeout=30))
+              flyers = data.get("flyers") or []
+              print(f"== {zip_code}: {len(flyers)} flyers")
+              for f in sorted(flyers, key=lambda f: (f.get("merchant") or "").lower()):
+                  m = f.get("merchant") or ""
+                  mark = "  <<<" if any(k in m.lower() for k in ("costco", "sam")) else ""
+                  print(f"   {m} | {f.get('name')} | {str(f.get('valid_from'))[:10]} to {str(f.get('valid_to'))[:10]} | id {f.get('id')}{mark}")
+          PY
